@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Gateway Chat</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #0f1117; color: #e6e6e6;
+    display: flex; flex-direction: column; height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 20px; background: #161a24; border-bottom: 1px solid #262c3d;
+  }
+  header h1 { font-size: 18px; font-weight: 600; }
+  .spacer { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button {
+    background: #1e2433; border: 1px solid #333c55; border-radius: 8px 8px 0 0;
+    color: #8b93a7; padding: 8px 18px; font-size: 14px; cursor: pointer;
+  }
+  .tabs button.active { color: #e6e6e6; background: #2a3247; border-bottom-color: #2a3247; }
+  select, button {
+    background: #1e2433; color: #e6e6e6; border: 1px solid #333c55;
+    border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #2a3247; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  #stop { background: #3a2230; border-color: #6b3a52; }
+  #stop:disabled { opacity: 0.45; }
+  .json-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #8b93a7; }
+  .json-toggle input { accent-color: #2d5bff; }
+
+  /* ---- 对话视图 ---- */
+  #view-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  #template-row {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 20px; background: #141824; border-bottom: 1px solid #262c3d;
+  }
+  #template-vars { display: flex; gap: 10px; flex-wrap: wrap; }
+  #template-vars label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8b93a7; }
+  #template-vars input {
+    background: #0f1117; color: #e6e6e6; border: 1px solid #333c55;
+    border-radius: 6px; padding: 5px 8px; font-size: 12px; width: 110px; outline: none;
+  }
+  #messages {
+    flex: 1; overflow-y: auto; padding: 20px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .msg { display: flex; flex-direction: column; max-width: 78%; }
+  .msg.user { align-self: flex-end; align-items: flex-end; }
+  .msg.assistant { align-self: flex-start; align-items: flex-start; }
+  .role-label { font-size: 12px; color: #8b93a7; margin-bottom: 4px; }
+  .bubble {
+    padding: 10px 14px; border-radius: 12px; line-height: 1.6;
+    white-space: pre-wrap; word-break: break-word; font-size: 14px;
+  }
+  .user .bubble { background: #2d5bff; color: #fff; border-bottom-right-radius: 4px; }
+  .assistant .bubble { background: #1c2230; border: 1px solid #2a3145; border-bottom-left-radius: 4px; }
+  #error-bar {
+    display: none; margin: 0 20px 8px; padding: 8px 14px;
+    background: #3a1d24; border: 1px solid #7a3244; color: #ff9d9d;
+    border-radius: 8px; font-size: 13px;
+  }
+  #stats {
+    display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 20px;
+    font-size: 12px; color: #8b93a7; background: #141824; border-top: 1px solid #262c3d;
+  }
+  #stats b { color: #d8dee9; font-weight: 600; }
+  .input-area { display: flex; gap: 10px; padding: 12px 20px; background: #161a24; }
+  textarea {
+    flex: 1; resize: none; height: 56px; padding: 10px 12px;
+    background: #0f1117; color: #e6e6e6; border: 1px solid #333c55;
+    border-radius: 10px; font-size: 14px; font-family: inherit; outline: none;
+  }
+  textarea:focus { border-color: #2d5bff; }
+
+  /* ---- 指标视图 ---- */
+  #view-metrics { flex: 1; overflow-y: auto; padding: 20px; display: none; }
+  .metrics-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .metrics-head h2 { font-size: 16px; }
+  .panel {
+    background: #161a24; border: 1px solid #262c3d; border-radius: 12px;
+    padding: 16px; margin-bottom: 16px;
+  }
+  .panel h3 { font-size: 14px; margin-bottom: 12px; color: #d8dee9; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #262c3d; }
+  th { color: #8b93a7; font-weight: 500; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .chart { display: flex; flex-direction: column; gap: 10px; }
+  .bar-row { display: flex; align-items: center; gap: 10px; }
+  .bar-label { width: 150px; font-size: 12px; color: #8b93a7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-track { flex: 1; height: 18px; background: #0f1117; border-radius: 4px; overflow: hidden; }
+  .bar { height: 100%; background: linear-gradient(90deg, #2d5bff, #5a8bff); border-radius: 4px; }
+  .bar-value { width: 90px; font-size: 12px; color: #d8dee9; text-align: right; }
+  .empty { color: #5b6273; font-size: 13px; padding: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LLM Gateway Chat</h1>
+  <div class="tabs">
+    <button id="tab-chat" class="active">对话</button>
+    <button id="tab-metrics">指标</button>
+  </div>
+  <span class="spacer"></span>
+  <select id="model">
+    <option value="deepseek-v4-pro">deepseek-v4-pro</option>
+    <option value="deepseek-v4-flash">deepseek-v4-flash</option>
+    <option value="claude-demo">claude-demo（Anthropic 协议演示）</option>
+  </select>
+  <label class="json-toggle"><input type="checkbox" id="json-mode"> JSON 输出</label>
+  <button id="clear">清空对话</button>
+</header>
+
+<div id="view-chat">
+  <div id="template-row">
+    <select id="template-select"><option value="">不使用提示词模板</option></select>
+    <div id="template-vars"></div>
+  </div>
+  <div id="messages"></div>
+  <div id="error-bar"></div>
+  <div id="stats">
+    <span>TTFT（首个token）: <b id="stat-ttft">-</b></span>
+    <span>总耗时: <b id="stat-total">-</b></span>
+    <span>prompt tokens: <b id="stat-pt">-</b></span>
+    <span>completion tokens: <b id="stat-ct">-</b></span>
+    <span>total tokens: <b id="stat-tt">-</b></span>
+    <span>finish_reason: <b id="stat-fr">-</b></span>
+  </div>
+  <div class="input-area">
+    <textarea id="prompt" placeholder="输入提示词，Enter 发送，Shift+Enter 换行"></textarea>
+    <button id="send">发送</button>
+    <button id="stop" disabled>停止</button>
+  </div>
+</div>
+
+<div id="view-metrics">
+  <div class="metrics-head">
+    <h2>调用指标</h2>
+    <button id="metrics-refresh">刷新</button>
+  </div>
+  <div class="panel">
+    <h3>平均 TTFT（首个 token 延迟）</h3>
+    <div class="chart" id="chart"></div>
+  </div>
+  <div class="panel">
+    <h3>按模型聚合</h3>
+    <table id="agg-table">
+      <thead><tr>
+        <th>模型</th><th>调用数</th><th>平均 TTFT</th><th>平均总耗时</th>
+        <th>prompt tokens</th><th>completion tokens</th><th>total tokens</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="panel">
+    <h3>最近调用</h3>
+    <table id="recent-table">
+      <thead><tr>
+        <th>时间</th><th>模型</th><th>TTFT</th><th>总耗时</th>
+        <th>total tokens</th><th>finish_reason</th><th>错误码</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const modelEl = document.getElementById('model');
+const messagesEl = document.getElementById('messages');
+const promptEl = document.getElementById('prompt');
+const sendBtn = document.getElementById('send');
+const stopBtn = document.getElementById('stop');
+const clearBtn = document.getElementById('clear');
+const errorBar = document.getElementById('error-bar');
+const templateSelect = document.getElementById('template-select');
+const templateVars = document.getElementById('template-vars');
+const jsonMode = document.getElementById('json-mode');
+const tabChat = document.getElementById('tab-chat');
+const tabMetrics = document.getElementById('tab-metrics');
+const viewChat = document.getElementById('view-chat');
+const viewMetrics = document.getElementById('view-metrics');
+
+let messages = [];          // 多轮上下文，随请求透传
+let templates = [];         // 提示词模板列表（GET /api/prompts）
+let streaming = false;
+let abortController = null;
+let assistantText = '';     // 当前轮 assistant 累积文本
+
+/* ---------- 视图切换 ---------- */
+function showView(which) {
+  const chat = which === 'chat';
+  viewChat.style.display = chat ? 'flex' : 'none';
+  viewMetrics.style.display = chat ? 'none' : 'block';
+  tabChat.classList.toggle('active', chat);
+  tabMetrics.classList.toggle('active', !chat);
+  if (!chat) loadMetrics();
+}
+tabChat.addEventListener('click', () => showView('chat'));
+tabMetrics.addEventListener('click', () => showView('metrics'));
+document.getElementById('metrics-refresh').addEventListener('click', loadMetrics);
+
+/* ---------- 提示词模板 ---------- */
+async function loadTemplates() {
+  try {
+    const data = await (await fetch('/api/prompts')).json();
+    templates = data.templates || [];
+  } catch { templates = []; }
+  templateSelect.innerHTML = '<option value="">不使用提示词模板</option>';
+  templates.forEach(t => t.versions.forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = `${t.name}@${v.version}`;
+    opt.textContent = `${t.name}@${v.version}` +
+      (v.variables.length ? `（变量: ${v.variables.join(', ')}）` : '（无变量）');
+    templateSelect.appendChild(opt);
+  }));
+}
+
+function selectedTemplate() {
+  const val = templateSelect.value;
+  if (!val) return null;
+  const [name, version] = val.split('@');
+  const tpl = templates.find(t => t.name === name);
+  const v = tpl && tpl.versions.find(v => v.version === version);
+  return v ? { name, version, variables: v.variables } : null;
+}
+
+function buildVariableInputs() {
+  const tpl = selectedTemplate();
+  templateVars.innerHTML = '';
+  if (!tpl) return;
+  tpl.variables.forEach(name => {
+    const label = document.createElement('label');
+    label.textContent = name + ': ';
+    const input = document.createElement('input');
+    input.name = name;
+    input.placeholder = name;
+    label.appendChild(input);
+    templateVars.appendChild(label);
+  });
+}
+templateSelect.addEventListener('change', buildVariableInputs);
+
+/* ---------- 对话 ---------- */
+function scrollBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
+
+function addBubble(role, text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + role;
+  const label = document.createElement('div');
+  label.className = 'role-label';
+  label.textContent = role === 'user' ? '你' : 'AI';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;   // textContent 防 XSS
+  wrap.append(label, bubble);
+  messagesEl.appendChild(wrap);
+  scrollBottom();
+  return bubble;
+}
+
+function showError(text) {
+  errorBar.textContent = text;
+  errorBar.style.display = 'block';
+}
+function hideError() { errorBar.style.display = 'none'; }
+
+function resetStats() {
+  ['stat-ttft', 'stat-total', 'stat-pt', 'stat-ct', 'stat-tt', 'stat-fr']
+    .forEach(id => document.getElementById(id).textContent = '-');
+}
+
+function handleFrame(frame, bubble) {
+  // 帧内可能是 "event: xxx\ndata: {...}" 两行，按 SSE 规范提取所有 data: 行拼接
+  const dataLines = frame.split('\n')
+    .filter(line => line.startsWith('data:'))
+    .map(line => line.slice(5).trim());
+  if (dataLines.length === 0) return;
+  let payload;
+  try { payload = JSON.parse(dataLines.join('\n')); } catch { return; }
+  switch (payload.type) {
+    case 'delta':
+      assistantText += payload.content;
+      bubble.textContent = assistantText;
+      scrollBottom();
+      break;
+    case 'usage':
+      document.getElementById('stat-pt').textContent = payload.prompt_tokens ?? '-';
+      document.getElementById('stat-ct').textContent = payload.completion_tokens ?? '-';
+      document.getElementById('stat-tt').textContent = payload.total_tokens ?? '-';
+      break;
+    case 'done':
+      document.getElementById('stat-ttft').textContent =
+        payload.ttft_ms != null ? payload.ttft_ms + ' ms' : '-';
+      document.getElementById('stat-total').textContent =
+        payload.total_time_ms != null ? payload.total_time_ms + ' ms' : '-';
+      document.getElementById('stat-fr').textContent = payload.finish_reason;
+      break;
+    case 'error':
+      showError((payload.code ? '[' + payload.code + '] ' : '') + payload.message);
+      break;
+  }
+}
+
+async function send() {
+  if (streaming) return;
+  const text = promptEl.value.trim();
+  const tpl = selectedTemplate();
+  const tplVars = {};
+  let tplIncomplete = false;
+  templateVars.querySelectorAll('input').forEach(i => {
+    tplVars[i.name] = i.value.trim();
+    if (!tplVars[i.name]) tplIncomplete = true;
+  });
+  if (tpl && tplIncomplete) { showError('请填写模板的全部变量'); return; }
+  if (!text && !tpl) return;
+  promptEl.value = '';
+  hideError();
+  resetStats();
+
+  if (text) {
+    messages.push({ role: 'user', content: text });
+    addBubble('user', text);
+  }
+  const bubble = addBubble('assistant', '');
+  assistantText = '';
+
+  streaming = true;
+  sendBtn.disabled = true;
+  stopBtn.disabled = false;
+  modelEl.disabled = true;
+  templateSelect.disabled = true;
+  abortController = new AbortController();
+
+  const body = { model: modelEl.value, messages };
+  if (jsonMode.checked) body.response_format = 'json_object';
+  if (tpl) body.prompt_template = { name: tpl.name, version: tpl.version, variables: tplVars };
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: abortController.signal,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const code = err.code ? '[' + err.code + '] ' : '';
+      throw new Error(code + (err.message || err.detail?.message || `HTTP ${res.status}`));
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0, idx).replace(/\r/g, '');
+        buffer = buffer.slice(idx + 2);
+        handleFrame(frame, bubble);
+      }
+    }
+    if (buffer.trim()) handleFrame(buffer.replace(/\r/g, ''), bubble);
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      showError('已停止生成');
+    } else {
+      showError(err.message);
+    }
+  } finally {
+    streaming = false;
+    sendBtn.disabled = false;
+    stopBtn.disabled = true;
+    modelEl.disabled = false;
+    templateSelect.disabled = false;
+    abortController = null;
+    if (assistantText) messages.push({ role: 'assistant', content: assistantText });
+  }
+}
+
+/* ---------- 指标 ---------- */
+async function loadMetrics() {
+  let data;
+  try { data = await (await fetch('/api/metrics')).json(); }
+  catch { return; }
+  const byModel = data.by_model || {};
+
+  // 柱状图：各模型平均 TTFT
+  const chart = document.getElementById('chart');
+  chart.innerHTML = '';
+  const entries = Object.entries(byModel);
+  const maxV = Math.max(...entries.map(([, m]) => m.avg_ttft_ms || 0), 1);
+  if (entries.length === 0) {
+    chart.innerHTML = '<div class="empty">暂无调用记录</div>';
+  }
+  entries.forEach(([model, m]) => {
+    const row = document.createElement('div'); row.className = 'bar-row';
+    const label = document.createElement('span'); label.className = 'bar-label';
+    label.textContent = model; label.title = model;
+    const track = document.createElement('div'); track.className = 'bar-track';
+    const bar = document.createElement('div'); bar.className = 'bar';
+    bar.style.width = Math.max(2, ((m.avg_ttft_ms || 0) / maxV) * 100) + '%';
+    track.appendChild(bar);
+    const val = document.createElement('span'); val.className = 'bar-value';
+    val.textContent = m.avg_ttft_ms != null ? m.avg_ttft_ms + ' ms' : '-';
+    row.append(label, track, val);
+    chart.appendChild(row);
+  });
+
+  // 聚合表
+  const aggBody = document.querySelector('#agg-table tbody');
+  aggBody.innerHTML = '';
+  entries.forEach(([model, m]) => {
+    const tr = document.createElement('tr');
+    [model, m.calls,
+     m.avg_ttft_ms != null ? m.avg_ttft_ms + ' ms' : '-',
+     m.avg_total_time_ms != null ? m.avg_total_time_ms + ' ms' : '-',
+     m.prompt_tokens, m.completion_tokens, m.total_tokens]
+      .forEach(v => {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+    aggBody.appendChild(tr);
+  });
+
+  // 最近调用表
+  const recentBody = document.querySelector('#recent-table tbody');
+  recentBody.innerHTML = '';
+  const recent = (data.recent || []).slice().reverse();
+  if (recent.length === 0) {
+    recentBody.innerHTML = '<tr><td colspan="7" class="empty">暂无调用记录</td></tr>';
+  }
+  recent.forEach(r => {
+    const tr = document.createElement('tr');
+    const time = r.ts ? new Date(r.ts * 1000).toLocaleTimeString('zh-CN', { hour12: false }) : '-';
+    [time, r.model,
+     r.ttft_ms != null ? r.ttft_ms + ' ms' : '-',
+     r.total_time_ms != null ? r.total_time_ms + ' ms' : '-',
+     r.total_tokens ?? '-', r.finish_reason ?? '-', r.error_code ?? '-']
+      .forEach(v => {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+    recentBody.appendChild(tr);
+  });
+}
+
+/* ---------- 事件绑定与初始化 ---------- */
+sendBtn.addEventListener('click', send);
+stopBtn.addEventListener('click', () => abortController?.abort());
+clearBtn.addEventListener('click', () => {
+  if (streaming) return;
+  messages = [];
+  messagesEl.innerHTML = '';
+  hideError();
+  resetStats();
+});
+promptEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    send();
+  }
+});
+
+loadTemplates();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "templates": [
+    {
+      "name": "translator",
+      "version": "1.0.0",
+      "role": "system",
+      "content": "将以下文本翻译成{{target_lang}}：\n{{text}}"
+    },
+    {
+      "name": "translator",
+      "version": "1.1.0",
+      "role": "system",
+      "content": "你是一名专业翻译。将以下文本翻译成{{target_lang}}，只输出译文，不要任何解释：\n{{text}}"
+    },
+    {
+      "name": "summarizer",
+      "version": "1.0.0",
+      "role": "user",
+      "content": "请用不超过{{max_words}}个字总结以下内容：\n{{text}}"
+    }
+  ]
+}
